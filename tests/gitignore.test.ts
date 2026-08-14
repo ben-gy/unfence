@@ -43,10 +43,22 @@ function differential(name: string, testCase: Case): void {
   // reason the matcher defaults to case-insensitive. Reading it back rather
   // than assuming keeps this harness honest on a case-sensitive volume too.
   execFileSync('git', ['init', '-q', dir]);
-  const ignorecase =
-    execFileSync('git', ['-C', dir, 'config', '--get', 'core.ignorecase'], { stdio: 'pipe' })
-      .toString()
-      .trim() === 'true';
+  /*
+   * `git config --get` EXITS 1 WHEN THE KEY IS NOT SET, and on a case-sensitive
+   * filesystem git does not set `core.ignorecase` at all. On macOS (APFS) it is
+   * written as `true` at init and this reads fine; on the Linux runner it threw
+   * and took the whole suite down — which CI caught and the local run could not
+   * have. Absent means git's default, which is case-SENSITIVE.
+   */
+  let ignorecase = false;
+  try {
+    ignorecase =
+      execFileSync('git', ['-C', dir, 'config', '--get', 'core.ignorecase'], { stdio: 'pipe' })
+        .toString()
+        .trim() === 'true';
+  } catch {
+    ignorecase = false;
+  }
 
   for (const [base, body] of Object.entries(testCase.ignores)) {
     const path = join(dir, base, '.gitignore');
