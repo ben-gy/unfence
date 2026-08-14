@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#0d5c56" />
+    <!--
+      connect-src names NOTHING beyond this origin and the two service origins.
+      unfence loads no model, fetches no CDN asset and resolves no remote data:
+      the only request it makes after the page has loaded is for its own sample
+      files. Open a network inspector while it packs a folder and diffs a reply
+      and it is empty.
+
+      The analytics beacon and the feedback widget are named in BOTH script-src
+      and connect-src, because naming only one makes them fail silently.
+
+      manifest-src 'self' is REQUIRED. CSP3 maps the `manifest` destination to
+      manifest-src with a fallback to default-src, so a policy that omits it
+      blocks the web app manifest and the tool cannot install — which also costs
+      the extended File System Access permission an installed PWA earns on
+      desktop Chromium.
+
+      `frame-ancestors` is deliberately ABSENT: CSP3 makes it inert in a <meta>
+      policy and GitHub Pages cannot set response headers, so shipping it would
+      be a claim with nothing behind it.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://feedback.benrichardson.dev; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; connect-src 'self' blob: data: https://cloudflareinsights.com https://feedback.benrichardson.dev; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none';"
+    />
+    <meta
+      name="description"
+      content="Pack a project folder into one paste-ready bundle for a chat assistant, then paste the reply back and get a real diff, a git-apply-clean patch and the files written to disk. Refuses to overwrite a real file with &quot;rest unchanged&quot;. Runs entirely in your browser — nothing is uploaded."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta property="og:title" content="unfence" />
+    <meta
+      property="og:description"
+      content="Paste the model's reply back into your project. It finds the file paths, diffs against your folder, and refuses to overwrite a real file with “rest unchanged”."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://unfence.benrichardson.dev/" />
+    <meta property="og:image" content="https://unfence.benrichardson.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="unfence" />
+    <meta
+      name="twitter:description"
+      content="Paste the model's reply back into your project. It finds the file paths, diffs against your folder, and refuses to overwrite a real file with “rest unchanged”."
+    />
+    <meta name="twitter:image" content="https://unfence.benrichardson.dev/og.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="unfence" />
+    <title>unfence — paste the model’s reply back into your project</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "unfence",
+        "description": "Pack a project folder into one paste-ready bundle for a chat assistant, then paste the reply back and get a real diff, a git-apply-clean patch and the files written to disk. Runs entirely in your browser.",
+        "url": "https://unfence.benrichardson.dev/",
+        "image": "https://unfence.benrichardson.dev/og.png",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web browser",
+        "browserRequirements": "Requires JavaScript",
+        "author": { "@type": "Person", "name": "Ben Richardson", "url": "https://benrichardson.dev" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
+    <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "ba2bab2193ba42c1bea3d6714fcd0e28"}'></script>
+    <script defer src="https://feedback.benrichardson.dev/w.js"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">unfence</span>
+        </div>
+        <nav class="topnav">
+          <button type="button" class="nav-btn" data-modal="how">How it works</button>
+          <button type="button" class="nav-btn" data-modal="privacy">Privacy</button>
+          <button type="button" class="nav-btn" data-modal="about">About</button>
+          <button type="button" class="nav-btn nav-log" id="log-toggle" aria-expanded="false">
+            Log <span class="log-count" id="log-count">0</span>
+          </button>
+        </nav>
+      </header>
+
+      <main class="main-content">
+        <div class="lede">
+          <h1>Paste the model’s reply back into your project.</h1>
+          <p>
+            It finds the file paths, diffs every block against your folder, and refuses to overwrite a
+            real file with <code>// ... rest unchanged</code>. Nothing is uploaded — the whole round
+            trip happens in this tab.
+          </p>
+          <button type="button" class="trust-badge" data-modal="privacy">
+            Runs entirely in your browser · nothing is uploaded
+          </button>
+        </div>
+
+        <div class="notice" id="capability-note" hidden></div>
+
+        <!-- ── 1. the folder ────────────────────────────────────────────── -->
+        <section class="step" id="step-folder" aria-labelledby="h-folder">
+          <h2 id="h-folder"><span class="step-n">1</span> Your project folder</h2>
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-describedby="dz-hint">
+            <div class="dz-inner">
+              <p class="dz-title" id="dz-title">Drop a folder here</p>
+              <p class="dz-sub" id="dz-hint">or choose one — a <code>.zip</code> works everywhere</p>
+              <div class="dz-actions">
+                <button type="button" class="btn btn-primary" id="pick-folder">Choose folder</button>
+                <button type="button" class="btn" id="pick-zip">Choose a .zip</button>
+              </div>
+              <button type="button" class="pill" id="try-sample">Try a sample project</button>
+            </div>
+          </div>
+          <div class="progress" id="read-progress" hidden>
+            <div class="progress-bar"><span id="read-bar"></span></div>
+            <p class="progress-text" id="read-text"></p>
+          </div>
+          <div id="folder-summary" hidden></div>
+        </section>
+
+        <!-- ── 2. the bundle ────────────────────────────────────────────── -->
+        <section class="step" id="step-bundle" hidden aria-labelledby="h-bundle">
+          <h2 id="h-bundle"><span class="step-n">2</span> Copy it into the chat</h2>
+          <p class="step-lede" id="bundle-lede"></p>
+          <div class="row" id="bundle-actions">
+            <button type="button" class="btn btn-primary" id="copy-bundle">Copy bundle</button>
+            <button type="button" class="btn" id="download-bundle">Download bundle.md</button>
+            <button type="button" class="btn" id="toggle-files">Show files</button>
+          </div>
+          <p class="hint" id="bundle-hint"></p>
+          <div class="filelist" id="filelist" hidden></div>
+        </section>
+
+        <!-- ── 3. the reply ─────────────────────────────────────────────── -->
+        <section class="step" id="step-reply" hidden aria-labelledby="h-reply">
+          <h2 id="h-reply"><span class="step-n">3</span> Paste the reply back</h2>
+          <textarea
+            id="reply"
+            class="reply-input"
+            rows="6"
+            spellcheck="false"
+            placeholder="Paste the assistant’s whole answer here — prose and all. unfence reads the code blocks out of it."
+          ></textarea>
+          <div class="row">
+            <button type="button" class="btn" id="paste-reply">Paste from clipboard</button>
+            <button type="button" class="btn" id="clear-reply">Clear</button>
+            <span class="hint" id="parse-status" aria-live="polite"></span>
+          </div>
+        </section>
+
+        <!-- ── 4. assignment + review ───────────────────────────────────── -->
+        <section class="step" id="step-review" hidden aria-labelledby="h-review">
+          <h2 id="h-review"><span class="step-n">4</span> Check what will change</h2>
+          <div id="queue" class="queue" hidden></div>
+          <div id="changes"></div>
+          <div id="skipped" class="skipped" hidden></div>
+          <div class="deliver" id="deliver" hidden></div>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="footer-inner">
+          Built by <a href="https://benrichardson.dev/" target="_blank" rel="noopener">benrichardson.dev</a>
+          · <a href="https://lab.benrichardson.dev" target="_blank" rel="noopener">more tools &amp; sites</a>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ── the event log drawer ───────────────────────────────────────────
+         An overlay like any other: on a phone it covers the button that opened
+         it, so it ships all four exits — a × control, an outside tap, Escape,
+         and a real backdrop hit area. -->
+    <div class="overlay drawer" id="drawer" hidden role="dialog" aria-label="Event log">
+      <div class="overlay-backdrop" data-overlay-backdrop></div>
+      <div class="drawer-panel" data-overlay-panel>
+        <div class="drawer-head">
+          <h2>Event log</h2>
+          <button type="button" class="icon-btn" data-overlay-close aria-label="Close the event log">×</button>
+        </div>
+        <div class="log-list" data-log-list></div>
+        <div class="drawer-foot">
+          <button type="button" class="btn btn-sm" id="copy-log">Copy log</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── the modal host ─────────────────────────────────────────────── -->
+    <div class="overlay modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="overlay-backdrop" data-overlay-backdrop></div>
+      <div class="modal-panel" data-overlay-panel>
+        <div class="modal-head">
+          <h2 id="modal-title" data-overlay-title></h2>
+          <button type="button" class="icon-btn" data-overlay-close aria-label="Close">×</button>
+        </div>
+        <div class="modal-body" data-overlay-body></div>
+      </div>
+    </div>
+
+    <template id="tpl-how">
+      <h3>The problem this solves</h3>
+      <p>
+        You asked an assistant to change six files and it answered with six code blocks. Now you are
+        going to create them by hand — copy, New File, type the path from memory, paste, repeat — with
+        no diff, no undo, and no way to notice that block four is only half the file because the model
+        wrote <code>// ... rest of the implementation unchanged</code> in the middle of it.
+      </p>
+      <p>
+        The tools that solve the outbound half of this are command-line programs, npm packages and
+        editor extensions. unfence exists for the machine where you cannot install any of those.
+      </p>
+      <ol class="step-list">
+        <li>
+          <strong>Pick your folder.</strong> unfence walks it here, in this tab, applying your real
+          <span class="glossary-link" data-term="gitignore">.gitignore</span> rules — including nested
+          ones — and refusing files that hold secrets. It shows you exactly what is going in.
+        </li>
+        <li>
+          <strong>Copy the bundle.</strong> One Markdown file, sized against your
+          <span class="glossary-link" data-term="context window">context window</span>. Each file is
+          announced twice — a bold path line and a <code>filepath:</code> comment — so whatever comes
+          back is easy to place.
+        </li>
+        <li>
+          <strong>Paste the reply back.</strong> unfence reads the
+          <span class="glossary-link" data-term="fenced code block">code blocks</span> out of it and
+          works out which file each one is. Most blocks in a real answer carry no path at all, so
+          anything it cannot place goes in a queue where you assign it in one keystroke.
+        </li>
+        <li>
+          <strong>Read the diff.</strong> Every block is compared against what is actually on your
+          disk, <span class="glossary-link" data-term="hunk">hunk</span> by hunk, and you accept or
+          reject each one. A change that deletes a dozen lines and puts back only a comment is refused
+          outright.
+        </li>
+        <li>
+          <strong>Write, or take the patch.</strong> On Chromium the files go straight back into your
+          folder — after a backup zip has been written and verified. Everywhere else you get
+          <code>changes.patch</code> and <code>updated.zip</code>, and
+          <span class="glossary-link" data-term="git apply">git apply</span> does the rest.
+        </li>
+      </ol>
+      <h3>Why it refuses things</h3>
+      <p>
+        A reply is text from a language model, and unfence treats it as data rather than instructions.
+        Paths that leave your folder, name a file that runs code, or differ from another block only in
+        capitalisation are refused and listed, never quietly repaired. Where a refusal is a judgement
+        call rather than a rule, you can override it by typing the confirmation — but not by clicking
+        past it.
+      </p>
+    </template>
+
+    <template id="tpl-privacy">
+      <h3>What unfence protects</h3>
+      <div class="tm-good">
+        <ul>
+          <li>
+            <strong>Your folder is never uploaded by this tool.</strong> There is no server, no account,
+            no API key, no telemetry and no error reporting. The page is static files on GitHub Pages,
+            and its Content-Security-Policy lets it talk to nothing but its own origin, the anonymous
+            analytics beacon and the feedback form. You can watch this in your browser’s network panel
+            while it packs a folder and diffs a reply: it is empty.
+          </li>
+          <li>
+            <strong>Every file written is backed up first, and the backup is verified.</strong> A zip is
+            written where you choose, then re-opened and checked — byte length against the exact
+            predicted length, and the end-of-archive marker at its tail — before a single byte of your
+            folder changes. If it cannot be written, or fails that check, nothing is written at all.
+          </li>
+          <li>
+            <strong>Nothing is written outside the folder you picked.</strong> A path from the reply is
+            refused if it contains <code>..</code>, is absolute, uses a drive letter or a URL scheme,
+            carries a control or invisible character, contains a backslash, or names a Windows device.
+            Paths are never repaired or guessed — a suspicious one is refused and listed.
+          </li>
+          <li>
+            <strong>A new folder is never created without you saying so.</strong> If the reply names a
+            directory that does not exist yet, unfence stops and asks. A misspelt path cannot quietly
+            grow a new tree inside your project.
+          </li>
+          <li>
+            <strong>Partial files do not overwrite whole ones.</strong> unfence checks the
+            <em>shape of the change</em> rather than the wording: any edit that deletes twelve or more
+            lines and puts back nothing but a comment is refused. That catches
+            <code>// ... rest unchanged</code> even phrased in a way we have never seen, in a language
+            we have never seen. Genuine large deletions happen, so you can override — by typing the
+            confirmation, after reading the hunks.
+          </li>
+          <li>
+            <strong>Files that run code need you to type the confirmation.</strong>
+            <code>.git/</code>, <code>.github/workflows/</code>, <code>package.json</code>,
+            <code>Makefile</code>, <code>.vscode/</code> and <code>.envrc</code> are refused by default.
+            Your browser does <em>not</em> protect these: a web page with folder access can write
+            <code>.git/hooks/pre-commit</code> on every operating system, because the one Chromium rule
+            that looks like it should stop that is Windows-only and never applies to this kind of
+            access. This refusal is ours, not your browser’s.
+          </li>
+          <li>
+            <strong>Nothing in the reply can change these rules.</strong> They are compiled into the
+            page. unfence reads only file paths and file contents out of a reply; it never takes
+            instructions from one, and it never reads its own configuration from your folder or from
+            anything a reply could write. In particular, a reply that rewrites your
+            <code>.gitignore</code> to un-hide <code>.env</code> cannot make your secrets appear in the
+            next bundle — the secret list is separate from <code>.gitignore</code> and has no way to be
+            switched off by it.
+          </li>
+        </ul>
+      </div>
+
+      <h3>What unfence does not protect</h3>
+      <div class="tm-bad">
+        <ul>
+          <li>
+            <strong>Pasting the bundle into a chat window is an upload.</strong> It is the entire point
+            of the tool, and it is a real disclosure of your source code to whoever runs that service,
+            under their retention and training policies. unfence does not perform it — you do, with
+            Ctrl-V — but the code leaves your machine all the same. <strong>Do not paste a bundle you
+            would not email.</strong> unfence shows you exactly what is in it first, and refuses
+            <code>.env</code> files, private keys and build output by default, precisely because this
+            step is the leak.
+          </li>
+          <li>
+            <strong>A build folder can leak the secrets the <code>.env</code> refusal caught.</strong>
+            Values from environment files are baked into built JavaScript as ordinary strings. unfence
+            always excludes <code>dist/</code>, <code>build/</code>, <code>out/</code> and
+            <code>.next/</code> for that reason, and warns if it spots a refused value inside an
+            included file — but that check is best effort. Build tools split and re-encode strings, so
+            it cannot be a guarantee.
+          </li>
+          <li>
+            <strong>Whatever comes back came from a model, and unfence cannot tell good code from
+            bad.</strong> It checks that a path is safe and that a block is complete. It does not and
+            cannot check whether the code is correct or secure. Read the diff.
+          </li>
+          <li>
+            <strong>Symlinks can escape the folder, and we cannot see them.</strong> If your folder
+            contains a symbolic link pointing somewhere else, writing “inside” the folder writes to that
+            other place. The File System Access API gives a page no way to detect a symlink, and the
+            containment check it does offer compares path strings rather than real files, so it reports
+            the link as contained. Chrome blocks links pointing at known-sensitive directories such as
+            <code>~/.ssh</code>; it does not block one pointing at the rest of your home folder.
+          </li>
+          <li>
+            <strong>A crash mid-run leaves the folder half-updated.</strong> Files are written one at a
+            time and there is no transaction. The backup makes that recoverable; it does not make it
+            impossible. unfence stops at the first failure and names every file it did and did not
+            write.
+          </li>
+          <li>
+            <strong>A closed file is not a saved file.</strong> The browser reports that a write
+            completed; nothing in the standard guarantees the bytes reached the disk.
+          </li>
+          <li>
+            <strong>The backup is uncompressed</strong> — roughly the same size as the files it
+            protects.
+          </li>
+          <li>
+            <strong>Only Chromium browsers can write to your folder at all.</strong> In Safari and
+            Firefox the folder picker does not exist, and a Chrome managed by an IT policy may have
+            writing switched off separately from reading. In all of those cases unfence works read-only
+            and hands you a zip and a patch — it cannot damage anything, and there is nothing to back
+            up.
+          </li>
+          <li>
+            <strong>On iPhone and iPad, Safari hides every dot-file and dot-folder.</strong> Your
+            <code>.gitignore</code> is invisible to it, so ignore rules cannot be applied there and you
+            should check the file list yourself before copying.
+          </li>
+          <li>
+            <strong>unfence cannot undo a commit.</strong> If a run changes tracked files and you commit
+            before checking, the backup zip is still your way back, but your history now contains the
+            change.
+          </li>
+        </ul>
+      </div>
+
+      <h3>Trust surface</h3>
+      <div class="tm-trust">
+        <ul>
+          <li>The static site bundle, served by GitHub Pages, and the TLS chain to it.</li>
+          <li>
+            A Cloudflare Web Analytics beacon records anonymous page views — no cookies, no
+            fingerprinting, no cross-site tracking; your files and data are never sent to it.
+          </li>
+          <li>
+            Feedback you choose to send is sent to <code>feedback.benrichardson.dev</code>. Nothing is
+            sent unless you open the feedback form and press Send; your files and data never are.
+          </li>
+          <li>
+            Your browser’s File System Access implementation, which enforces the folder boundary. unfence
+            adds its own checks on top, in its own code, rather than relying on it — but it cannot audit
+            it.
+          </li>
+          <li>
+            The offline cache. unfence installs as an offline app, so a previously cached version can run
+            with no network at all. That is a feature; it also means an old version can persist.
+          </li>
+          <li>
+            <strong>Not trusted:</strong> the model’s reply, in any part. It is data. Paths from it are
+            validated, contents from it are shown to you before they are written, and instructions in it
+            are ignored.
+          </li>
+          <li><strong>Not trusted:</strong> the contents of your folder. File names and contents are data too.</li>
+        </ul>
+      </div>
+    </template>
+
+    <template id="tpl-about">
+      <p>
+        <strong>unfence</strong> is the missing return leg between a chat window and a project folder.
+        It packs your folder into one paste-ready bundle, and — the part nothing else on the open web
+        does — takes the reply back, works out which file each code block is, diffs it against what is
+        actually on your disk, and writes the parts you accept.
+      </p>
+      <p>
+        It exists for the machine where you cannot install a command-line tool or an editor extension,
+        which is exactly the machine where copying six files by hand is most likely.
+      </p>
+      <p>
+        It is built and maintained by
+        <a href="https://benrichardson.dev/" target="_blank" rel="noopener">Ben Richardson</a>. The rest
+        of the catalogue of tools and sites lives at
+        <a href="https://lab.benrichardson.dev" target="_blank" rel="noopener">lab.benrichardson.dev</a>.
+      </p>
+      <p>
+        Source:
+        <a href="https://github.com/ben-gy/unfence" target="_blank" rel="noopener">github.com/ben-gy/unfence</a>.
+      </p>
+      <h3>Credits</h3>
+      <ul>
+        <li><code>markdown-it</code>, MIT — CommonMark tokenising, so fences inside lists and blockquotes are read correctly.</li>
+        <li><code>diff</code>, BSD-3-Clause — unified diffs that <code>git apply</code> accepts byte for byte.</li>
+        <li><code>client-zip</code>, MIT — streaming zip writing, with an exact predicted length that makes the backup verifiable.</li>
+        <li><code>fflate</code>, MIT — reading a dropped <code>.zip</code>.</li>
+        <li>Everything else — the path rules, the ignore matcher, the elision gate, the token estimates and the bundle format — is first-party code in that repository.</li>
+      </ul>
+      <p>
+        The sample project is fictional and was written for this tool, as was the sample reply. Both are
+        deliberately imperfect: the reply contains a truncated block, an elided file and a path that
+        will be refused.
+      </p>
+    </template>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://unfence.benrichardson.dev/sitemap.xml
